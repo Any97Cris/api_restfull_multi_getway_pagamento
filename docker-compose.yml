@@ -1,0 +1,74 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: payment_app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+      - /var/www/html/vendor
+      - ./docker/php/php.ini:/usr/local/etc/php/conf.d/custom.ini
+    networks:
+      - payment_network
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: payment_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - payment_network
+    depends_on:
+      - app
+
+  db:
+    image: mysql:8.0
+    container_name: payment_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-payment_gateway}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpassword}
+      MYSQL_USER: ${DB_USERNAME:-payment_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-payment_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - payment_db_data:/var/lib/mysql
+    networks:
+      - payment_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-rootpassword}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  gateway_mock:
+    image: matheusprotzen/gateways-mock
+    container_name: payment_gateways_mock
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+      - "3002:3002"
+    networks:
+      - payment_network
+
+networks:
+  payment_network:
+    driver: bridge
+
+volumes:
+  payment_db_data:
+    driver: local
